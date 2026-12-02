@@ -1,0 +1,17 @@
+{
+  "seconds": 12.0,
+  "plan_peak_velocity_m_s": [
+    0.058265336809607764,
+    0.27652046441259526
+  ],
+  "plan_peak_acceleration_m_s2": [
+    1.0635731745150445,
+    2.7
+  ],
+  "plan_speed_rmse_m_s": 0.0004125442646911094,
+  "plan_zmp_outside_sole_mm": 0.0,
+  "robot_fallen": false,
+  "real_speed_rmse_m_s": 0.00439026789002105,
+  "robot_distance_m": 0.5834626272856647,
+  "passed": true
+}

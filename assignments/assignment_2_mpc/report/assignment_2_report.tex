@@ -1,0 +1,310 @@
+% ROSE5710 Assignment 2. Compile from this directory with a LaTeX PDF engine.
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\renewcommand{\rmdefault}{ptm}
+\renewcommand{\ttdefault}{pcr}
+\usepackage[margin=25mm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,array}
+\usepackage{graphicx,float}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{assets/}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+\setlength{\intextsep}{8pt}
+\setlength{\emergencystretch}{1em}
+\renewcommand{\arraystretch}{1.3}
+\raggedbottom
+\newcommand{\T}{\mathsf T}
+\newcommand{\R}{\mathbb R}
+\newcommand{\norm}[1]{\left\lVert#1\right\rVert}
+\hypersetup{pdftitle={ROSE5710 Assignment 2: Model Predictive Control},
+  pdfauthor={Group 11}}
+
+\begin{document}
+\setlength{\abovedisplayskip}{6pt}
+\setlength{\belowdisplayskip}{6pt}
+\setlength{\abovedisplayshortskip}{3pt}
+\setlength{\belowdisplayshortskip}{3pt}
+\begin{center}
+{\LARGE\bfseries Assignment 2: Model Predictive Control}\par
+ROSE5710 \quad {\large\bfseries Group 11}\par
+\begin{tabular}{ll}
+Sun Hejia (1155262875) & Long Yifan (1155262899)\\
+Liang Zhuolun (1155262896) & Wang Kaiyuan (1155269457)
+\end{tabular}
+\end{center}
+
+\section{Model and prediction matrices}
+The controller plans the centre of mass (CoM), future foot placements and
+swing-foot height of Open Duck Mini. The forward and lateral axes use the
+same linear inverted pendulum model (LIPM). Along either axis, let
+$s_k=[c_k,v_k]^{\T}$ and let $u_k$ be the constant CoM acceleration during
+one control interval. Then
+\begin{equation}
+s_{k+1}=As_k+Bu_k,\qquad
+A=\begin{bmatrix}1&\Delta t\\0&1\end{bmatrix},\qquad
+B=\begin{bmatrix}\Delta t^2/2\\\Delta t\end{bmatrix},\qquad
+z_{k+1}=c_{k+1}-\frac{z_c}{g}u_k.
+\label{eq:model}
+\end{equation}
+The assignment settings are retained: $\Delta t=0.02\,\mathrm{s}$,
+$N=42$ (a $0.84\,\mathrm{s}$ horizon), $z_c=0.205\,\mathrm{m}$ and
+$g=9.81\,\mathrm{m\,s^{-2}}$.
+
+\subsection{Derivation of Table 1}
+Successive substitution gives
+\begin{align}
+s_1&=As_0+Bu_0, & s_2&=A^2s_0+ABu_0+Bu_1,\notag\\
+s_k&=A^ks_0+\sum_{j=0}^{k-1}A^{k-1-j}Bu_j.\label{eq:expansion}
+\end{align}
+Stacking $u=[u_0,\ldots,u_{N-1}]^{\T}$ and
+$S=[c_1,v_1,\ldots,c_N,v_N]^{\T}$ therefore gives
+$S=P_ss_0+P_uu$, with $P_s\in\R^{2N\times2}$ and
+$P_u\in\R^{2N\times N}$. Since
+$A^k=\left[\begin{smallmatrix}1&k\Delta t\\0&1\end{smallmatrix}\right]$,
+the input block follows directly by multiplying $A^{k-1-j}B$.
+
+Define the position selector $E_c=I_N\otimes[1\;0]$. Applying the ZMP
+relation to each predicted state yields
+\begin{equation}
+Z=E_cS-\frac{z_c}{g}u
+  =\underbrace{E_cP_s}_{P_s^z}s_0+
+    \underbrace{\left(E_cP_u-\frac{z_c}{g}I_N\right)}_{P_u^z}u.
+\label{eq:zmp_prediction}
+\end{equation}
+Thus $P_s^z\in\R^{N\times2}$ and $P_u^z\in\R^{N\times N}$.
+The position is evaluated after applying $u_k$, consistently with
+Equation~\eqref{eq:model}.
+
+\begin{table}[H]
+\centering
+\caption{Prediction matrices: $k=1,\ldots,N$ and $j=0,\ldots,N-1$.}
+\label{tab:prediction}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lc@{}}
+\toprule
+Entry & Expression\\
+\midrule
+$2\times2$ block $k$ of $P_s$
+ & $\displaystyle A^k=\begin{bmatrix}1&k\Delta t\\0&1\end{bmatrix}$\\[7pt]
+$2\times1$ block $(k,j)$ of $P_u$, $j<k$
+ & $\displaystyle A^{k-1-j}B=
+   \begin{bmatrix}(k-j-\tfrac12)\Delta t^2\\\Delta t\end{bmatrix}$\\[7pt]
+$2\times1$ block $(k,j)$ of $P_u$, $j\ge k$ & $0_{2\times1}$\\
+$P_s^z$ in terms of $P_s$ & $E_cP_s$\\
+$P_u^z$ in terms of $P_u$ & $E_cP_u-(z_c/g)I_N$\\
+\bottomrule
+\end{tabular*}
+\end{table}
+\clearpage
+\section{Least-squares objective}
+Let $F_d=[F_{1,d},\ldots,F_{n_f,d}]^{\T}$ contain future landing coordinates
+on axis $d$. The decisions are
+\[
+x_x=[u_x;F_x;h],\qquad x_y=[u_y;F_y].
+\]
+The contact timing determines the reference $z_{\mathrm{ref}}+UF$.
+The forward velocity reference samples the commanded speed over the horizon;
+the lateral reference is zero. Each axis minimizes
+\begin{equation}
+J_d=w_{v,d}\norm{V-v_{\mathrm{ref}}}^2+
+    w_z\norm{Z-(z_{\mathrm{ref}}+UF)}^2+
+\begin{cases}J_{\mathrm{lift}}(h),&d=x,\\0,&d=y.\end{cases}
+\label{eq:cost}
+\end{equation}
+The weights are $w_{v,x}=w_{v,y}=w_z=1000$ and $w_h=20$.
+
+\subsection{Velocity feedback and ZMP tracking}
+Set $E_v=I_N\otimes[0\;1]$, $P_s^v=E_vP_s$ and $P_u^v=E_vP_u$.
+The velocity residual uses a cost-only state:
+\[
+s_0^{\mathrm{vel}}=
+\begin{cases}
+[c_0,\hat v]^{\T},&\text{first forward solve after a fresh measurement},\\
+s_0,&\text{all other solves},
+\end{cases}
+\qquad V=P_s^vs_0^{\mathrm{vel}}+P_u^vu.
+\]
+The planned state $s_0$ remains unchanged for state propagation, ZMP
+prediction and hard velocity bounds. Otherwise, replacing its velocity
+would shift predicted positions by $k\Delta t(\hat v-v_0)$.
+
+The ZMP residual is
+$P_u^zu-UF-(z_{\mathrm{ref}}-P_s^zs_0)$, so its foot-placement block is
+$-U$. The supplied lateral reference includes a $0.02\,\mathrm{m}$ inset
+toward the body; the physical support constraints use raw foot-site positions.
+
+\subsection{Swing-foot lift and Table 2}
+For stored measured speed $\hat v$, associated lift $h_m$ and target
+$v_m^*$, the speed model is
+\[
+\hat v^+=\hat v+B_h(h-h_m),\qquad B_h=10\,\mathrm{s^{-1}}.
+\]
+Thus $J_{\mathrm{lift}}=(\hat v^+-v_m^*)^2+w_h(h-h_m)^2$ after a
+measurement. Before the first measurement,
+$J_{\mathrm{lift}}=(h-h_0)^2$ with weight $1$ and $h_0=0.034\,\mathrm{m}$.
+
+\begin{table}[H]
+\centering
+\caption{Unweighted residuals $Mx-r$. The first two rows use $[u;F]$;
+the lift rows use $[u;F;h]$ after a measurement.}
+\label{tab:residuals}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lccc@{}}
+\toprule
+Term & Weight & $M$ & $r$\\
+\midrule
+Velocity & $w_v$ & $[P_u^v\;0]$ & $v_{\mathrm{ref}}-P_s^vs_0^{\mathrm{vel}}$\\[3pt]
+ZMP & $w_z$ & $[P_u^z\;-U]$ & $z_{\mathrm{ref}}-P_s^zs_0$\\[3pt]
+Measured speed & $1$ & $[0\;0\;B_h]$ & $v_m^*-\hat v+B_hh_m$\\[3pt]
+Lift change & $w_h$ & $[0\;0\;1]$ & $h_m$\\
+\bottomrule
+\end{tabular*}
+\end{table}
+For the forward solve, a zero $h$ column is appended to the first two rows.
+In each lift row the first two zero blocks have sizes $1\times N$ and
+$1\times n_f$. Each cost function returns $(M_i,r_i)$ before weighting.
+The complete least-squares system is assembled as
+\[
+M=\begin{bmatrix}\sqrt{w_1}M_1\\\vdots\\\sqrt{w_q}M_q\end{bmatrix},
+\qquad
+r=\begin{bmatrix}\sqrt{w_1}r_1\\\vdots\\\sqrt{w_q}r_q\end{bmatrix},
+\qquad \norm{Mx-r}^2=\sum_{i=1}^q w_i\norm{M_ix-r_i}^2.
+\]
+
+\clearpage
+\section{Constraints and receding-horizon execution}
+\subsection{ZMP support as a linear inequality}
+For a supporting foot site $f_{k,d}$, the sole offsets are
+$[-0.038,0.065]\,\mathrm{m}$ in $x$ and $[-0.020,0.020]\,\mathrm{m}$
+in $y$. With inward margin $m=0.002\,\mathrm{m}$, single support requires
+\[
+b_d^-+m\le z_{k,d}-f_{k,d}\le b_d^+-m.
+\]
+As a concrete example, suppose the forward support is future landing
+$F_{j,x}$. With $p_{s,k}^z$ and $p_{u,k}^z$ the $k$th prediction rows,
+\[
+z_{k,x}=p_{s,k}^zs_{0,x}+p_{u,k}^zu_x,\qquad
+-0.036\le z_{k,x}-F_{j,x}\le0.063.
+\]
+Let $e_j\in\R^{n_f}$ select landing $j$. Moving the known state term
+into the bounds gives the required inequality in the decision variables:
+\begin{equation}
+\boxed{
+-0.036-p_{s,k}^zs_{0,x}
+\;\le\;
+\begin{bmatrix}p_{u,k}^z&-e_j^{\T}&0\end{bmatrix}x_x
+\;\le\;
+0.063-p_{s,k}^zs_{0,x}.}
+\label{eq:support}
+\end{equation}
+For a known support foot, its coordinate instead moves into the bounds.
+During double support, the forward ZMP must satisfy both feet's
+front-back intervals. Laterally, the lower edge belongs to the right foot
+and the upper edge to the left foot. All edges retain the inward margin.
+The implementation therefore constructs lower and upper rows separately.
+
+\subsection{Reach, CoM and lift bounds}
+Successive landings, starting from the known stance foot $F_0$, satisfy
+\begin{align*}
+|F_{j,x}-F_{j-1,x}|&\le0.040\,\mathrm{m},\\
+w_0-0.010\,\mathrm{m}
+&\le\sigma_j(F_{j,y}-F_{j-1,y})\le w_0+0.010\,\mathrm{m}.
+\end{align*}
+Here $w_0$ is the initial standing width and $\sigma_j$ is $+1$ for a left
+landing and $-1$ for a right landing. A signed first-difference matrix
+represents these constraints; the first row's known $F_0$ term moves to
+both bounds. At every prediction sample, both axes also satisfy
+\[
+|P_s^vs_0+P_u^vu|\le0.33\,\mathrm{m\,s^{-1}},\qquad
+|u|\le2.70\,\mathrm{m\,s^{-2}},\qquad
+0.030\,\mathrm{m}\le h\le0.042\,\mathrm{m},
+\]
+where the first two inequalities are componentwise and the height bound
+applies only to the forward solve.
+
+\subsection{Execution and numerical solution}
+Each axis solves $\min_x\tfrac12\norm{Mx-r}^2$ subject to its bounds and
+linear constraints. Only the first accelerations are applied:
+$s_d\leftarrow As_d+Bu_{0,d}$ for $d\in\{x,y\}$.
+The first landing is returned when available; otherwise no landing target
+is returned. The next plan is computed after $0.02\,\mathrm{s}$.
+
+The simulation measures cycle speed as
+\[
+\hat v(t)=\frac{c_{x,\mathrm{meas}}(t)-c_{x,\mathrm{meas}}(t-T)}{T},
+\qquad T=2(0.28)=0.56\,\mathrm{s}.
+\]
+A fresh measurement seeds the next forward velocity cost once. The stored
+speed, associated lift and target remain in the lift cost until the next
+measurement. The applied lift is updated only on a fresh measurement and
+held through the following two steps.
+
+The supplied least-squares and SLSQP paths are retained. In the tested
+SciPy environment, SLSQP can stall near active support and acceleration
+limits. On failure or infeasibility, \texttt{trust-constr} solves the same
+scaled objective with exact Hessian $\widetilde M^{\T}\widetilde M$ and
+unchanged constraints. Acceptance still requires the original-unit
+feasibility tolerance $10^{-8}$, solver success and fallback optimality
+at most $10^{-7}$.
+
+\clearpage
+\section{Simulation results}
+Two headless MuJoCo 3.2.4 runs used NumPy 1.26.4, SciPy 1.14.1 and all
+prescribed settings. The supplied gait and inverse-kinematics tracking are
+retained: initial standing lasts $1\,\mathrm{s}$, followed by a step every
+$0.28\,\mathrm{s}$, right foot first.
+\begin{itemize}
+\setlength{\itemsep}{0pt}
+\item \textbf{Constant:} target $0.05\,\mathrm{m\,s^{-1}}$ after standing;
+      total simulation time $12\,\mathrm{s}$.
+\item \textbf{Schedule:} targets $0.03$, $0.08$ and $0.04\,\mathrm{m\,s^{-1}}$
+      starting at $t=1$, $5$ and $9\,\mathrm{s}$; total time $14\,\mathrm{s}$.
+\end{itemize}
+The planned-speed score uses a 28-sample ($0.56\,\mathrm{s}$) trailing
+average, excluding the first $1\,\mathrm{s}$ after a target change.
+Measured cycle-speed samples are scored after $2\,\mathrm{s}$ of settling.
+The ZMP metric is the maximum \emph{planned} ZMP excursion outside the
+sole during single support.
+
+\begin{table}[H]
+\centering
+\caption{Recorded simulation results. Both runs satisfy all pass criteria.}
+\label{tab:results}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lccc@{}}
+\toprule
+Metric & Constant & Schedule & Pass requirement\\
+\midrule
+Planned-speed RMSE ($\mathrm{m\,s^{-1}}$) & 0.000413 & 0.000646 & $<0.005$\\
+Measured-speed RMSE ($\mathrm{m\,s^{-1}}$) & 0.004390 & 0.010542 & $<0.015$\\
+Planned ZMP excursion (mm) & 0 & 0 & $<5$\\
+Robot fallen & No & No & No\\
+\texttt{passed} & \texttt{true} & \texttt{true} & \texttt{true}\\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{speed_tracking.pdf}
+\caption{Target speed, planned cycle-average speed and measured cycle speed.
+The plotted curves include transition periods excluded from the RMSE scores.}
+\label{fig:speed}
+\end{figure}
+
+The peak absolute planned lateral speed is $0.276520\,\mathrm{m\,s^{-1}}$.
+The peak acceleration is $2.70\,\mathrm{m\,s^{-2}}$.
+Both satisfy the prescribed limits.
+The measured RMSE is higher for the changing target, but remains below
+the required threshold. These tests evaluate the complete controller on
+the two specified command sequences.
+
+The prediction self-check and ten regression tests pass, covering model
+residuals, constraints, feedback, control updates, the solver fallback and
+an old-viewer interface stub.
+
+\textbf{Submitted data.}
+The constant-speed run in \texttt{outputs/mpc/} supplies the paired files
+\texttt{result.json} and \texttt{trajectory.csv}. Reproduction commands
+accompany the editable report source.
+
+\end{document}
