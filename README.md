@@ -1,5 +1,9 @@
 # ROSE5710 Assignment 1: Kinematics
 
+Assignment 2: [MPC 代码与运行说明](assignments/assignment_2_mpc/README.md) ·
+[报告 PDF](output/pdf/assignment_2_report_group_11.pdf) ·
+[报告源文件](assignments/assignment_2_mpc/report/assignment_2_report.tex)。
+
 本项目完成 Open Duck Mini 双足机器人的左腿、右腿与头颈链运动学作业：Modified D-H 推导、正运动学（FK）、有限差分梯度下降逆运动学（IK），以及与 MuJoCo site 位姿的比较。
 
 This assignment implements modified D-H forward kinematics and bounded, fixed-step gradient-descent inverse kinematics for both legs and the head. Verification compares both position and orientation with MuJoCo.
